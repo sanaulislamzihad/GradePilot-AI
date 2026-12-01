@@ -2,6 +2,7 @@
 
 Environment variables are set before the app is imported, so the engine and
 settings point at a throwaway SQLite database created through Alembic.
+Set TEST_DATABASE_URL to run the same suite against an empty PostgreSQL database.
 """
 
 import os
@@ -13,10 +14,16 @@ _TMP = Path(tempfile.mkdtemp(prefix="gradepilot-tests-"))
 os.environ.update(
     {
         "ENVIRONMENT": "test",
-        "DATABASE_URL": f"sqlite:///{(_TMP / 'test.db').as_posix()}",
+        "DATABASE_URL": os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{(_TMP / 'test.db').as_posix()}",
         "JWT_SECRET_KEY": "test-secret-key-that-is-long-enough-for-hs256-signing",
         "STORAGE_DIR": str(_TMP / "storage"),
         "AUTH_RATE_LIMIT_ATTEMPTS": "10",
+        # Fixed test-only key (base64 of 32 bytes); never used outside the test suite.
+        "ENCRYPTION_KEYS": "test:" + "A" * 43 + "=",
+        "CELERY_TASK_ALWAYS_EAGER": "true",
+        "ALLOW_CUSTOM_AI_ENDPOINTS": "false",
+        # Tests use a stub similarity function instead of downloading the model.
+        "SIMILARITY_ENABLED": "false",
     }
 )
 
@@ -25,7 +32,7 @@ from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.api.deps import auth_limiter  # noqa: E402
+from app.api.deps import LIMITERS  # noqa: E402
 from app.database.base import Base  # noqa: E402
 from app.database.session import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
@@ -34,6 +41,7 @@ from app.security.passwords import hash_password  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 PASSWORD = "Passw0rd!"
+SEEDED_TABLES = {"ai_providers"}
 
 
 def alembic_config(database_url: str) -> Config:
@@ -55,8 +63,11 @@ def _clean_state() -> Iterator[None]:
     yield
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
-            conn.execute(table.delete())
-    auth_limiter.reset()
+            # Reference data seeded by migrations stays in place.
+            if table.name not in SEEDED_TABLES:
+                conn.execute(table.delete())
+    for limiter in LIMITERS:
+        limiter.reset()
 
 
 @pytest.fixture

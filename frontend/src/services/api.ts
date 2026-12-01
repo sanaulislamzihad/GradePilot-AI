@@ -9,7 +9,23 @@ import type {
   ExamSummary,
   ExamStatus,
   ExamType,
+  Evaluation,
+  EvaluationQueueItem,
+  ExamAnalytics,
+  ExamResults,
+  ReleaseSettings,
+  ResultView,
+  StudentResultItem,
+  ExtractionView,
+  HistoryEntry,
+  ReviewStatus,
   ModelAnswerUploadResult,
+  ModelConfig,
+  ModelInfo,
+  ModelSlot,
+  Provider,
+  UsageReport,
+  AnswerStatus,
   Page,
   PublicExam,
   QuestionType,
@@ -193,6 +209,11 @@ export const examApi = {
     data(http.put<ExamDetail>(`/questions/${questionId}/rubric`, { criteria, approved })),
   removeRubric: (questionId: string) => data(http.delete<ExamDetail>(`/questions/${questionId}/rubric`)),
 
+  readPaperWithAi: (id: string) => data(http.post<ExamDetail>(`/exams/${id}/ocr-question-paper`, undefined, { timeout: 300_000 })),
+  draftModelAnswer: (questionId: string) =>
+    data(http.post<ExamDetail>(`/questions/${questionId}/model-answer/generate`, undefined, { timeout: 180_000 })),
+  suggestRubric: (questionId: string) =>
+    data(http.post<ExamDetail>(`/questions/${questionId}/rubric/suggest`, undefined, { timeout: 180_000 })),
   publish: (id: string) => data(http.post<ExamDetail>(`/exams/${id}/publish`)),
   unpublish: (id: string) => data(http.post<ExamDetail>(`/exams/${id}/unpublish`)),
 }
@@ -207,4 +228,85 @@ export const submissionApi = {
   get: (id: string) => data(http.get<SubmissionDetail>(`/submissions/${id}`)),
   downloadFile: (id: string, fileId: string) =>
     http.get<Blob>(`/submissions/${id}/files/${fileId}`, { responseType: 'blob' }).then((r) => r.data),
+}
+
+export const aiApi = {
+  providers: () => data(http.get<Provider[]>('/providers')),
+  connect: (provider: string, api_key: string, base_url?: string) =>
+    data(http.post<Provider>('/providers/connect', { provider, api_key, base_url: base_url || null }, { timeout: 60_000 })),
+  test: (provider: string) => data(http.post<Provider>('/providers/test', { provider }, { timeout: 60_000 })),
+  models: (provider: string) => data(http.get<ModelInfo[]>('/providers/models', { params: { provider }, timeout: 60_000 })),
+  removeProvider: (connectionId: string) => http.delete(`/providers/${connectionId}`),
+  modelConfigs: () => data(http.get<ModelConfig[]>('/model-configs')),
+  setModelConfig: (slot: ModelSlot, provider: string, model: string) =>
+    data(http.put<ModelConfig>(`/model-configs/${slot}`, { provider, model })),
+  clearModelConfig: (slot: ModelSlot) => http.delete(`/model-configs/${slot}`),
+  checkModelConfig: (slot: ModelSlot) => data(http.post<ModelConfig>(`/model-configs/${slot}/check`, undefined, { timeout: 180_000 })),
+  usage: (page: number, page_size = 20) => data(http.get<UsageReport>('/usage', { params: { page, page_size } })),
+}
+
+export const processingApi = {
+  extract: (id: string) => data(http.post<SubmissionDetail>(`/submissions/${id}/extract`, undefined, { timeout: 300_000 })),
+  retry: (id: string) => data(http.post<SubmissionDetail>(`/submissions/${id}/retry`, undefined, { timeout: 300_000 })),
+  evaluate: (id: string) => data(http.post<SubmissionDetail>(`/submissions/${id}/evaluate`, undefined, { timeout: 300_000 })),
+  processPending: (examId: string) =>
+    data(http.post<{ queued: number; skipped: number }>(`/exams/${examId}/process-pending`, undefined, { timeout: 300_000 })),
+  extractedAnswers: (id: string) => data(http.get<ExtractionView>(`/submissions/${id}/extracted-answers`)),
+  correctAnswers: (id: string, answers: { question_id: string; text: string; status: AnswerStatus }[], confirm: boolean) =>
+    data(http.put<ExtractionView>(`/submissions/${id}/extracted-answers`, { answers, confirm })),
+  evaluation: (id: string) => data(http.get<Evaluation>(`/submissions/${id}/evaluation`)),
+}
+
+export interface QuestionReviewPayload {
+  question_id: string
+  criteria?: { criterion_id: string; teacher_awarded: number | null }[]
+  teacher_awarded?: number | null
+  teacher_comment?: string | null
+}
+
+export const reviewApi = {
+  queue: (params: { exam_id?: string; review_status?: ReviewStatus; flagged_only?: boolean } = {}) =>
+    data(http.get<EvaluationQueueItem[]>('/evaluations', { params })),
+  save: (id: string, questions: QuestionReviewPayload[], teacher_comment?: string | null) =>
+    data(http.put<Evaluation>(`/evaluations/${id}/review`, teacher_comment === undefined ? { questions } : { questions, teacher_comment })),
+  approve: (id: string) => data(http.post<Evaluation>(`/evaluations/${id}/approve`)),
+  reopen: (id: string) => data(http.post<Evaluation>(`/evaluations/${id}/reopen`)),
+  reject: (id: string, reason: string) =>
+    data(http.post<SubmissionDetail>(`/evaluations/${id}/reject`, { reason }, { timeout: 300_000 })),
+  verify: (id: string) => data(http.post<SubmissionDetail>(`/evaluations/${id}/verify`, undefined, { timeout: 300_000 })),
+  history: (id: string) => data(http.get<HistoryEntry[]>(`/evaluations/${id}/history`)),
+  approveUnflagged: (examId: string) =>
+    data(http.post<{ approved: number; skipped: number }>(`/exams/${examId}/approve-unflagged`)),
+}
+
+/** Download a file; error bodies arrive as Blobs too, so decode them for errorMessage(). */
+const blob = (url: string) =>
+  http
+    .get<Blob>(url, { responseType: 'blob', timeout: 120_000 })
+    .then((r) => r.data)
+    .catch(async (error) => {
+      const body = error?.response?.data
+      if (body instanceof Blob && body.type.includes('json')) {
+        try {
+          error.response.data = JSON.parse(await body.text())
+        } catch {
+          // keep the original error
+        }
+      }
+      throw error
+    })
+
+export const resultsApi = {
+  forExam: (examId: string) => data(http.get<ExamResults>(`/exams/${examId}/results`)),
+  saveSettings: (examId: string, settings: ReleaseSettings) =>
+    data(http.patch<ReleaseSettings>(`/exams/${examId}/release-settings`, settings)),
+  publish: (submissionId: string) => data(http.post<ResultView>(`/results/${submissionId}/publish`)),
+  withdraw: (submissionId: string) => http.post(`/results/${submissionId}/withdraw`),
+  publishAll: (examId: string) => data(http.post<{ published: number; skipped: number }>(`/exams/${examId}/publish-results`)),
+  get: (submissionId: string) => data(http.get<ResultView>(`/results/${submissionId}`)),
+  mine: () => data(http.get<StudentResultItem[]>('/student/results')),
+  analytics: (examId: string) => data(http.get<ExamAnalytics>(`/exams/${examId}/analytics`)),
+  resultPdf: (submissionId: string) => blob(`/results/${submissionId}/pdf`),
+  resultsCsv: (examId: string) => blob(`/exams/${examId}/results.csv`),
+  classReport: (examId: string) => blob(`/exams/${examId}/report.pdf`),
 }

@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -42,9 +42,36 @@ class Settings(BaseSettings):
 
     storage_dir: Path = REPO_DIR / "storage"
 
-    # Simple per-process limiter for credential endpoints.
+    # API key encryption: comma-separated "key_id:base64(32 bytes)" entries.
+    # The first entry encrypts new keys; the others still decrypt older ones (rotation).
+    encryption_keys: str = ""
+
+    # Background jobs. Redis in production; the SQLAlchemy broker needs no extra service.
+    celery_broker_url: str = f"sqla+sqlite:///{(BACKEND_DIR / 'celery-broker.db').as_posix()}"
+    celery_task_always_eager: bool = False
+
+    # AI providers
+    ai_request_timeout_seconds: float = Field(default=120.0, ge=5, le=600)
+    # OpenAI-compatible endpoints at a custom URL (e.g. a local model server).
+    # Off by default: a user-supplied URL makes the server send requests to it.
+    allow_custom_ai_endpoints: bool = False
+
+    # Local semantic similarity signal (Sentence Transformers, CPU).
+    similarity_enabled: bool = True
+    similarity_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+
+    # Rate limits. With RATE_LIMIT_REDIS_URL set, counts are shared by every API
+    # worker; otherwise each process keeps its own (fine for a single worker).
+    rate_limit_redis_url: str = ""
     auth_rate_limit_attempts: int = 10
     auth_rate_limit_window_seconds: int = 300
+    upload_rate_limit_attempts: int = 20
+    upload_rate_limit_window_seconds: int = 600
+    ai_rate_limit_attempts: int = 60
+    ai_rate_limit_window_seconds: int = 600
+
+    # Largest request body accepted, in megabytes (answer scripts are limited per exam, up to 50 MB).
+    max_request_size_mb: int = Field(default=60, ge=1, le=500)
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -78,6 +105,24 @@ class Settings(BaseSettings):
     def _resolve_storage(cls, value: Path) -> Path:
         # Relative paths are resolved from the backend folder, not the shell cwd.
         return value if value.is_absolute() else (BACKEND_DIR / value).resolve()
+
+    @model_validator(mode="after")
+    def _production_safety(self) -> "Settings":
+        """Refuse to start a production server with settings that are only safe locally."""
+        if self.environment != "production":
+            return self
+        problems = []
+        if not self.cookie_secure:
+            problems.append("COOKIE_SECURE must be true (the app must be served over HTTPS)")
+        if not self.encryption_keys or "replace-with" in self.encryption_keys:
+            problems.append("ENCRYPTION_KEYS must be set so provider API keys can be stored encrypted")
+        if self.is_sqlite:
+            problems.append("DATABASE_URL must point to PostgreSQL; SQLite is for local development only")
+        if self.celery_broker_url.startswith("sqla+sqlite"):
+            problems.append("CELERY_BROKER_URL must point to Redis")
+        if problems:
+            raise ValueError("Unsafe production configuration: " + "; ".join(problems))
+        return self
 
     @property
     def is_sqlite(self) -> bool:

@@ -8,19 +8,19 @@ existence of a submission is never revealed.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, File, Header, Query, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import Client, CurrentUser, DbSession, StudentUser
+from app.api.deps import Client, CurrentUser, DbSession, StudentUser, rate_limit_upload
 from app.core.errors import AppError
 from app.models.exam import Exam, ExamStatus
 from app.models.submission import Submission, SubmissionStatus
 from app.models.user import User, UserRole
 from app.schemas.common import Page
 from app.schemas.submission import SubmissionDetail, SubmissionSummary
-from app.services import storage
+from app.services import processing, storage
 from app.services import submission_service as svc
 
 router = APIRouter(tags=["submissions"])
@@ -46,7 +46,7 @@ def _visible_submission(db: Session, user: User, submission_id: uuid.UUID) -> Su
     return submission
 
 
-@router.post("/exams/{exam_id}/submissions", response_model=SubmissionDetail, status_code=status.HTTP_201_CREATED)
+@router.post("/exams/{exam_id}/submissions", response_model=SubmissionDetail, status_code=status.HTTP_201_CREATED, dependencies=[Depends(rate_limit_upload)])
 async def submit_script(
     exam_id: uuid.UUID,
     response: Response,
@@ -64,6 +64,10 @@ async def submit_script(
     if not created:
         # Same request repeated (double click, retry after a dropped connection).
         response.status_code = status.HTTP_200_OK
+    else:
+        # Start reading and marking right away when the teacher has AI set up.
+        processing.queue_on_upload(db, _visible_submission(db, student, submission.id))
+        db.expire_all()
     return svc.detail(_visible_submission(db, student, submission.id))
 
 
@@ -107,7 +111,7 @@ def list_submissions(
 
 @router.get("/submissions/{submission_id}", response_model=SubmissionDetail)
 def get_submission(submission_id: uuid.UUID, user: CurrentUser, db: DbSession) -> SubmissionDetail:
-    return svc.detail(_visible_submission(db, user, submission_id))
+    return svc.detail(_visible_submission(db, user, submission_id), include_teacher_fields=user.role == UserRole.TEACHER)
 
 
 @router.get("/submissions/{submission_id}/files/{file_id}")

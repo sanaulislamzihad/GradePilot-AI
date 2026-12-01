@@ -1,7 +1,23 @@
 """Import every model here so Alembic autogenerate and `Base.metadata` see them."""
 
+from app.models.ai import AIProvider, KeyStatus, ModelConfig, ModelSlot, UsageLog, UserApiKey
 from app.models.audit_log import AuditLog
 from app.models.course import Course, CourseSection, SectionEnrollment
+from app.models.evaluation import (
+    AnswerStatus,
+    Evaluation,
+    EvaluationCriterion,
+    EvaluationEvidence,
+    EvaluationQuestion,
+    EvaluationStatus,
+    ExtractedAnswer,
+    ExtractionSource,
+    FinalResult,
+    ReviewStatus,
+    VerificationResult,
+    VerificationStatus,
+    VerifierVerdict,
+)
 from app.models.exam import (
     AnswerSource,
     DocumentKind,
@@ -13,6 +29,7 @@ from app.models.exam import (
     ModelAnswer,
     Question,
     QuestionType,
+    ResultReleaseMode,
     Rubric,
     RubricCriterion,
 )
@@ -20,6 +37,25 @@ from app.models.submission import Submission, SubmissionFile, SubmissionStatus
 from app.models.user import RefreshToken, User, UserRole
 
 __all__ = [
+    "AIProvider",
+    "AnswerStatus",
+    "Evaluation",
+    "EvaluationCriterion",
+    "EvaluationEvidence",
+    "EvaluationQuestion",
+    "EvaluationStatus",
+    "ExtractedAnswer",
+    "ExtractionSource",
+    "FinalResult",
+    "ReviewStatus",
+    "VerificationResult",
+    "VerificationStatus",
+    "VerifierVerdict",
+    "KeyStatus",
+    "ModelConfig",
+    "ModelSlot",
+    "UsageLog",
+    "UserApiKey",
     "AnswerSource",
     "DocumentKind",
     "Exam",
@@ -30,6 +66,7 @@ __all__ = [
     "ModelAnswer",
     "Question",
     "QuestionType",
+    "ResultReleaseMode",
     "Rubric",
     "RubricCriterion",
     "AuditLog",
