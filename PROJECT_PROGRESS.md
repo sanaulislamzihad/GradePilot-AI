@@ -339,8 +339,16 @@ A feature is marked done only when it is implemented, tested and working end to 
 ### Also completed
 - ✅ Teacher dashboard: evaluated submissions, pending reviews, approved results and average
   class marks (teacher-approved marks only), as listed in the original specification
-- ✅ Deployment guide in the README: first start, HTTPS, proxies, upgrades, scaling, backups,
-  key rotation, logs
+- ✅ Deployment guide (docs/deployment.md): first start, HTTPS, proxies, upgrades, scaling,
+  backups, key rotation, logs
+- ✅ One-click `start.bat` / `stop.bat` for Windows: checks Python and Node.js (offers winget
+  install), generates `.env` secrets, installs only what changed, migrates, starts and stops
+  the API, worker and web app; tested end to end
+- ✅ Fresh-environment check: a clean clone from GitHub, set up by following the docs, installs,
+  passes every test and works in the browser (found and fixed a missing `async-timeout`
+  dependency on Python 3.11 pre-releases)
+- ✅ README rewritten with features, methodology diagram and screenshots; detailed material
+  moved to docs/setup.md, docs/architecture.md and docs/deployment.md
 
 ### Fixed along the way
 - ✅ On Windows with Python 3.11 the clock moves in ~15 ms steps, so records created together
