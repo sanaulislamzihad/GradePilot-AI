@@ -5,7 +5,7 @@
 #   docker compose exec api python -m app.cli create-admin --email you@example.edu --name "Your Name"
 #
 # The app is served on http://localhost:8080 (HTTP_PORT). Put it behind an HTTPS
-# reverse proxy or load balancer before real use; see the deployment guide in README.md.
+# reverse proxy or load balancer before real use; see docs/deployment.md.
 
 name: gradepilot
 
